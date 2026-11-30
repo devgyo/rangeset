@@ -17,7 +17,8 @@ export function publishedSpecFacts(t: Translator, locale: string, rows: readonly
     if (omittedValues.has(value)) continue;
     const label = row.label === row.field.label ? t("field." + row.field.key)
       : locale === "en" ? row.label : partDisplay(t, row.label) ?? row.label;
-    const name = label.replace(/\s+/g, " ").trim();
+    const scope = row.subgroup ? partDisplay(t, row.subgroup) ?? row.subgroup : "";
+    const name = [scope, label].filter(Boolean).join(" · ").replace(/\s+/g, " ").trim();
     if (!name) continue;
     const description = [row.referenceNote, row.note].filter((text): text is string => Boolean(text))
       .map((text) => localNote(t, text)).filter(Boolean).join(" ");

@@ -129,3 +129,33 @@ test("published spec facts use the page language and skip unpublished, price, an
   assert.equal(jaFacts[0].name, ja.field.weight);
   assert.equal(jaFacts[1].value, ja.status.yes);
 });
+
+test("fabric facts keep the localized material location", () => {
+  const composition = known([{fiber: "Nylon", pct: 100, recycled: false}], []);
+  const rows = [
+    row("fiber_content", composition, {subgroup: "Body", key: "materials.body.fiber_content"}),
+    row("fiber_content", composition, {subgroup: "Lining", key: "materials.lining.fiber_content"}),
+    row("denier", known([40], []), {subgroup: "Body / Backer", key: "materials.body.backer.denier"}),
+    row("garment_recycled_content", known([{pct: 80, scope: "garment"}], []), {subgroup: "Whole garment"}),
+  ];
+  const enFacts = publishedSpecFacts(translators.en, "en", rows, 0);
+  assert.deepEqual(enFacts.map(({name}) => name), [
+    "Body · Composition",
+    "Lining · Composition",
+    "Body / Backer · Yarn denier",
+    "Whole garment · Garment recycled content",
+  ]);
+  const zhFacts = publishedSpecFacts(translators.zh, "zh", rows, 0);
+  assert.deepEqual(zhFacts.map(({name}) => name), [
+    "衣身 · 成分",
+    "里衬 · 成分",
+    "衣身 / 背衬 · 旦数",
+    "整件 · 整件再生成分",
+  ]);
+  assert.deepEqual(publishedSpecFacts(translators.ja, "ja", rows, 0).map(({name}) => name), [
+    "ボディ · 組成",
+    "裏地 · 組成",
+    "ボディ / バッカー · デニール",
+    "製品全体 · 製品全体のリサイクル素材比率",
+  ]);
+});
