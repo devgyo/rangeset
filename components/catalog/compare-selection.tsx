@@ -1,5 +1,6 @@
 "use client";
 
+import {capture} from "@/lib/analytics";
 import {Link, usePathname} from "@/i18n/navigation";
 import {genderDisplay, useCopy} from "@/i18n/ui-copy";
 import { memo, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
@@ -76,6 +77,7 @@ export const CompareButton = memo(function CompareButton({ slug, name, image, ca
         if (!alreadySelected) lastAddButton = event.currentTarget;
         rememberSelection(alreadySelected
           ? current.filter((product) => product.slug !== slug) : [...current, {slug, name, image, category, gender}]);
+        if (!alreadySelected) capture("compare_product_added", {slug});
       }}>
       {selected ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
       {t(selected ? "ui.added" : compact ? "ui.compare" : "ui.add_to_compare")}
