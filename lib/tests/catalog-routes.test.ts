@@ -19,6 +19,20 @@ const shoeSlugs = readFileSync("docs/footwear-offline-v1.4.0.csv", "utf8").trim(
 const options = {skip: site ? false : "Run against the local database-backed app with TEST_SITE_URL"};
 const get = (path: string) => fetch(new URL(path, site), {redirect: "manual"});
 const rendered = (response: Response) => response.text().then((html) => html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ""));
+const languageOf = (prefix: "" | "/zh" | "/ja") => prefix === "/zh" ? "zh-Hans" : prefix === "/ja" ? "ja" : "en";
+
+function structuredData(html: string) {
+  return [...html.matchAll(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/g)].map(([, json]) => JSON.parse(json) as {
+    "@graph"?: Array<Record<string, unknown>>;
+  });
+}
+
+function nodeOf(html: string, type: string) {
+  const graph = structuredData(html).flatMap((block) => block["@graph"] ?? []);
+  const node = graph.find((item) => item["@type"] === type);
+  assert.ok(node, type);
+  return node;
+}
 
 test("all three language catalogs, home navigation, and searches exclude footwear", options, async () => {
   for (const prefix of locales) {
@@ -149,22 +163,48 @@ test("each translated detail includes Product JSON-LD and the official-site rout
     const response = await get(prefix + "/products/" + beta);
     assert.equal(response.status, 200);
     const html = await response.text();
-    const match = html.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/);
-    assert.ok(match, prefix);
-    const data = JSON.parse(match[1]);
+    const page = nodeOf(html, "WebPage");
+    const data = nodeOf(html, "Product");
+    assert.equal(page.inLanguage, languageOf(prefix));
     assert.equal(data["@type"], "Product");
     assert.equal(data.name, "Beta AR Jacket");
     assert.equal(data.sku, "X000011062");
-    assert.equal(data.brand["@type"], "Brand");
-    assert.ok(data.image && data.offers.price > 0 && data.offers.priceCurrency);
-    assert.ok(!Object.hasOwn(data.offers, "availability"));
-    assert.equal(new URL(data.url).pathname, prefix + "/products/" + beta);
-    assert.equal(data.offers.url, data.url);
-    assert.match(data.image, /^https:\/\//);
+    assert.equal((data.brand as {"@type": string})["@type"], "Brand");
+    const offers = data.offers as {price: number; priceCurrency: string; url: string};
+    assert.ok(data.image && offers.price > 0 && offers.priceCurrency);
+    assert.ok(!Object.hasOwn(offers, "availability"));
+    assert.equal(Object.hasOwn(data, "aggregateRating"), false);
+    assert.equal(Object.hasOwn(data, "review"), false);
+    assert.equal(new URL(String(data.url)).pathname, prefix + "/products/" + beta);
+    assert.equal(offers.url, data.url);
+    assert.match(String(data.image), /^https:\/\//);
+    const properties = data.additionalProperty as Array<{name: string; value: string}>;
+    assert.ok(properties.some((item) => item.name === translations[prefix].field.weight && item.value));
+    assert.doesNotMatch(html, /"@type":"FAQPage"/);
     assert.ok(html.includes(translations[prefix].ui.view_on_brand_site));
     assert.match(html, /href="\/out\/X000011062\?to=brand/);
   }
   assert.match(await (await get("/robots.txt")).text(), /Disallow: \/out/);
+});
+
+test("llms.txt and robots.txt keep the public catalog crawlable for answer engines", options, async () => {
+  const llms = await get("/llms.txt");
+  assert.equal(llms.status, 200);
+  assert.match(llms.headers.get("content-type") ?? "", /text\/plain/);
+  const text = await llms.text();
+  assert.match(text, /^# Rangeset/);
+  assert.match(text, /Arc'teryx US catalog and specification comparison site/);
+  assert.match(text, /https:\/\/rangeset\.com\/sitemap\.xml/);
+  const robots = await (await get("/robots.txt")).text();
+  assert.match(robots, /Sitemap: \S+\/sitemap\.xml/);
+  assert.match(robots, /Allow: \//);
+  for (const agent of ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"]) {
+    assert.match(robots, new RegExp(`User-Agent: ${agent}`));
+    assert.match(robots, new RegExp(`User-Agent: ${agent}[\\s\\S]*?Disallow: /out`));
+  }
+  const home = await (await get("/zh")).text();
+  assert.match(home, /<html[^>]*lang="zh-Hans"/);
+  assert.match(home, /<link rel="describedby" href="\/llms\.txt"/);
 });
 
 test("catalog HTML omits full product specs and detail fields", options, async () => {
@@ -210,7 +250,15 @@ test("the published Beta AR and Beta SL comparison has a localized canonical and
   for (const prefix of locales) {
     const response = await get(prefix + path);
     assert.equal(response.status, 200);
-    const html = await rendered(response);
+    const source = await response.text();
+    const html = source.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    const page = nodeOf(source, "WebPage");
+    const list = nodeOf(source, "ItemList");
+    assert.equal(page.inLanguage, languageOf(prefix));
+    assert.equal(list.numberOfItems, 2);
+    const elements = list.itemListElement as Array<{item: {"@type": string; offers?: {availability?: string}}}>;
+    assert.equal(elements.length, 2);
+    assert.ok(elements.every((entry) => entry.item["@type"] === "Product" && !entry.item.offers?.availability));
     assert.match(html, /<h1[^>]*>[^<]*Beta AR[^<]*Beta SL/);
     assert.match(html, /class="comparison-matrix"/);
     const header = html.split('class="comparison-matrix"')[1]?.match(/<thead>[\s\S]*?<\/thead>/)?.[0];

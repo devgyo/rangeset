@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 import {Link} from "@/i18n/navigation";
 import {hasLocale} from "next-intl";
 import {getTranslations, setRequestLocale} from "next-intl/server";
-import {localizedPath, locales, pageAlternates} from "@/i18n/routing";
+import {languageTags, localizedPath, locales, pageAlternates} from "@/i18n/routing";
 import {activityLabel, displayParameter, genderDisplay, type Translator} from "@/i18n/copy";
 import { notFound } from "next/navigation";
 import { ProductGallery } from "@/components/catalog/product-gallery";
@@ -17,14 +17,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listProducts, readProduct, relatedProducts } from "@/lib/catalog";
-import { formatPrice, type ProductDetail } from "@/lib/product-view";
+import { formatPrice, plainText, type ProductDetail } from "@/lib/product-view";
 import { ParameterLabel, ParameterLegend, ParameterSections, ParameterValue } from "@/components/catalog/parameter-table";
 import { parametersOf } from "@/lib/brands";
 import { compareValues, getParameter, keyParameters, parameterGroups } from "@/lib/parameters/model";
 import {publicParameterGroups, withoutParameterEvidence} from "@/lib/public-parameters";
 import {betaShellComparison, hasBetaShellPair} from "@/lib/curated-comparison";
 import {brandLink} from "@/lib/outbound";
-import {productJsonLd, serializeJsonLd} from "@/lib/product-jsonld";
+import {JsonLd} from "@/components/json-ld";
+import {productJsonLd} from "@/lib/product-jsonld";
+import {publishedSpecFacts} from "@/lib/spec-facts";
 import {siteUrl} from "@/lib/site";
 import { fieldsByKey, parameterVersion } from "@/lib/parameters/registry";
 
@@ -112,9 +114,22 @@ export default async function ProductPage({ params }: PageProps<"/[locale]/produ
   const priceField = fieldsByKey.get("msrp")!;
   const outbound = brandLink(product, locale);
   const canonical = new URL(localizedPath(`/products/${product.slug}`, locale), siteUrl).href;
+  const categoryKey = category ? taxonomyLabelKey(category) : "";
+  const summary = locale === "en" ? plainText(product.summary) : "";
+  const description = summary || t("seo.product_description", {brand: product.brand, name: product.name});
+  const structured = product.example ? null : productJsonLd({
+    ...product,
+    hero: null,
+    description,
+    category: categoryKey && t.has(categoryKey) ? t(categoryKey) : undefined,
+    properties: publishedSpecFacts(t, locale, sections.flatMap(({rows}) => rows), 0),
+  }, canonical, {
+    inLanguage: languageTags[locale],
+    name: [product.name, product.gender && genderDisplay(t, product.gender)].filter(Boolean).join(" · "),
+  });
 
   return <article className="site-width py-7 sm:py-11">
-    {!product.example && <script type="application/ld+json" dangerouslySetInnerHTML={{__html: serializeJsonLd(productJsonLd({...product, hero: null}, canonical))}} />}
+    <JsonLd data={structured} />
     <div className="product-overview">
       <div className="product-overview-heading min-w-0">
         <nav aria-label={t("ui.breadcrumb")} className="mb-5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
