@@ -7,7 +7,7 @@ export function llmsTxt() {
 
 Base URL: ${publicSite}/
 
-English URLs have no locale prefix. Simplified Chinese URLs start with \`/zh\`. Japanese URLs start with \`/ja\`. Product names stay in the brand's published wording. Specification labels and comparison copy follow the page language. Product and comparison pages include the specification tables in the initial HTML, plus schema.org JSON-LD in that same language. A price is included only when Arc'teryx has published a list price. Rangeset does not publish ratings, reviews, or availability.
+English URLs have no locale prefix. Simplified Chinese URLs start with \`/zh\`. Japanese URLs start with \`/ja\`. Product names stay in the brand's published wording. Specification labels and comparison copy follow the page language. Product and comparison pages include the specification tables in the initial HTML, plus schema.org JSON-LD in that same language. A published list price is included as an offer only when the offer URL is the brand's official product page. Rangeset does not publish ratings, reviews, or availability.
 
 ### Structured data
 
@@ -35,6 +35,6 @@ Published specification comparisons. The on-demand tool at \`/compare\` accepts 
 ## Crawl files
 
 - [Sitemap](${publicSite}/sitemap.xml): Indexable English, Simplified Chinese, and Japanese URLs
-- [robots.txt](${publicSite}/robots.txt): Crawl rules. Major AI crawlers may fetch the site. Outbound brand redirects under /out are disallowed.
+- [robots.txt](${publicSite}/robots.txt): Crawl rules. Major AI crawlers may fetch the site. Outbound brand redirects under /out and the analytics proxy under /ingest are disallowed.
 `;
 }

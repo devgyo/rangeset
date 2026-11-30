@@ -35,7 +35,7 @@ function keys(value: unknown, found = new Set<string>()): Set<string> {
   return found;
 }
 
-test("Product JSON-LD emits the known Brand, SKU, image, currency, and Offer subset", () => {
+test("Product JSON-LD emits the known Brand, SKU, and image without a Rangeset offer", () => {
   const image = "https://images.arcteryx.com/beta.jpg";
   const {parsed, page, product} = nodes(productJsonLd({...base, image, modelNumbers: ["1062", "X000011062"],
     msrp: 650, currency: "USD", description: "公表仕様", category: "ハードシェル",
@@ -49,10 +49,9 @@ test("Product JSON-LD emits the known Brand, SKU, image, currency, and Offer sub
     "@type": "Product", "@id": `${url}#product`, name: "Beta AR Jacket", description: "公表仕様",
     brand: {"@type": "Brand", name: "Arc’teryx"}, image, sku: "X000011062", category: "ハードシェル", url,
     additionalProperty: [{"@type": "PropertyValue", name: "重量", value: "455 g"}],
-    offers: {"@type": "Offer", url, price: 650, priceCurrency: "USD"},
   });
   const present = keys(parsed);
-  for (const forbidden of ["availability", "aggregateRating", "review", "reviewCount"]) assert.equal(present.has(forbidden), false);
+  for (const forbidden of ["availability", "aggregateRating", "review", "reviewCount", "offers"]) assert.equal(present.has(forbidden), false);
 });
 
 test("Product JSON-LD omits unknown facts and safely serializes product names for HTML", () => {
@@ -61,16 +60,30 @@ test("Product JSON-LD omits unknown facts and safely serializes product names fo
   const {product} = nodes(JSON.parse(json));
   assert.equal(product?.name, "Sample </script>");
   assert.equal(product?.additionalProperty, undefined);
-  assert.deepEqual(nodes(productJsonLd({...base, msrp: 249, currency: "USD"}, url, {inLanguage: "en"})).product?.offers,
-    {"@type": "Offer", url, price: 249, priceCurrency: "USD"});
+  assert.equal(nodes(productJsonLd({...base, msrp: 249, currency: "USD"}, url, {inLanguage: "en"})).product?.offers, undefined);
 });
 
-test("multiple priced variants produce AggregateOffer and image must be absolute", () => {
+test("a list price is one Offer on the official retailer and the image must be absolute", () => {
+  const retailer = "https://arcteryx.com/us/en/shop/mens/beta-ar-jacket-1062/?color=black";
   const {product} = nodes(productJsonLd({...base, image: "/missing.jpg", hero: "https://images.arcteryx.com/beta.jpg",
-    currency: "USD", msrp: 650, offerRange: {lowPrice: 550, highPrice: 650, offerCount: 3}}, url, {inLanguage: "ja"}));
+    brandSlug: "arcteryx", officialUrl: retailer, currency: "USD", msrp: 650}, url, {inLanguage: "ja"}));
   assert.equal(product?.image, "https://images.arcteryx.com/beta.jpg");
-  assert.deepEqual(product?.offers, {"@type": "AggregateOffer", lowPrice: 550, highPrice: 650, offerCount: 3, priceCurrency: "USD", url});
+  assert.equal(product?.url, url);
+  assert.deepEqual(product?.offers, {
+    "@type": "Offer", url: "https://arcteryx.com/us/en/shop/mens/beta-ar-jacket-1062", price: 650, priceCurrency: "USD",
+    seller: {"@type": "Organization", name: "Arc’teryx"},
+  });
+  const leaf = "https://leaf.arcteryx.com/us/en/shop/mens/gamma-hoody";
+  assert.equal((nodes(productJsonLd({...base, brandSlug: "arcteryx", officialUrl: leaf, currency: "USD", msrp: 400}, url, {inLanguage: "en"})).product?.offers as {url: string}).url, leaf);
+  const mammut = "https://www.mammut.com/us/en/products/1010-33030/eiger-free";
+  assert.equal((nodes(productJsonLd({...base, brand: "Mammut", brandSlug: "mammut", officialUrl: mammut, currency: "USD", msrp: 399}, url, {inLanguage: "en"})).product?.offers as {seller: {name: string}}).seller.name, "Mammut");
+  for (const officialUrl of [url, "https://arcteryx.com.bad.test/us/en/shop/mens/beta", "https://example.com/shop/beta", null]) {
+    const offered = nodes(productJsonLd({...base, brandSlug: "arcteryx", officialUrl, currency: "USD", msrp: 650}, url, {inLanguage: "en"})).product;
+    assert.equal(offered?.offers, undefined, String(officialUrl));
+    assert.equal(offered?.url, url);
+  }
   assert.equal(nodes(productJsonLd({...base, image: "/missing.jpg"}, url, {inLanguage: "en"})).product?.image, undefined);
+  assert.equal(keys(product).has("offerCount"), false);
 });
 
 test("comparison JSON-LD is an unordered ItemList in the page language", () => {
@@ -80,7 +93,8 @@ test("comparison JSON-LD is an unordered ItemList in the page language", () => {
     url: pageUrl, name: "Beta AR 和 Beta SL 对比", description: "对比官方参数。", inLanguage: "zh-Hans",
   }, [
     {...base, url, properties: [{name: "重量", value: "455 g", description: "测量基准不同或未公布"}]},
-    {...base, name: "Beta SL Jacket", url: "https://rangeset.com/zh/products/beta-sl", msrp: 450, currency: "USD"},
+    {...base, name: "Beta SL Jacket", url: "https://rangeset.com/zh/products/beta-sl", msrp: 450, currency: "USD",
+      brandSlug: "arcteryx", officialUrl: "https://arcteryx.com/us/en/shop/mens/beta-sl-jacket"},
   ])!);
   assert.equal(page?.inLanguage, "zh-Hans");
   assert.equal(page?.mainEntity && (page.mainEntity as {"@id": string})["@id"], `${pageUrl}#comparison`);
@@ -92,7 +106,11 @@ test("comparison JSON-LD is an unordered ItemList in the page language", () => {
   assert.equal(elements[0].item.name, "Beta AR Jacket");
   assert.equal(elements[0].item.offers, undefined);
   assert.deepEqual(elements[0].item.additionalProperty, [{"@type": "PropertyValue", name: "重量", value: "455 g", description: "测量基准不同或未公布"}]);
-  assert.deepEqual(elements[1].item.offers, {"@type": "Offer", url: "https://rangeset.com/zh/products/beta-sl", price: 450, priceCurrency: "USD"});
+  assert.deepEqual(elements[1].item.offers, {
+    "@type": "Offer", url: "https://arcteryx.com/us/en/shop/mens/beta-sl-jacket", price: 450, priceCurrency: "USD",
+    seller: {"@type": "Organization", name: "Arc’teryx"},
+  });
+  assert.equal((elements[1].item as {url?: string}).url, "https://rangeset.com/zh/products/beta-sl");
   const present = keys(list);
   for (const forbidden of ["availability", "aggregateRating", "review"]) assert.equal(present.has(forbidden), false);
 });

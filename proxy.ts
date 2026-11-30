@@ -1,11 +1,20 @@
 import createMiddleware from "next-intl/middleware";
 import {NextResponse, type NextRequest} from "next/server";
 import {routing} from "./i18n/routing";
+import {redirectPathname} from "./lib/site-path";
 import {legacyTaxonomy, taxonomyPath, taxonomySlugs} from "./lib/taxonomy";
 
 const localeMiddleware = createMiddleware(routing);
 
 export default function proxy(request: NextRequest) {
+  // Next.js trailing-slash redirects are disabled so /ingest keeps PostHog's slash paths.
+  const stripped = redirectPathname(request.nextUrl.pathname);
+  if (stripped) {
+    // NextURL remembers the request slash and would add it back to Location.
+    const url = new URL(request.url);
+    url.pathname = stripped;
+    return NextResponse.redirect(url, 308);
+  }
   const {pathname, searchParams} = request.nextUrl;
   const match = pathname.match(/^\/(?:(en|zh|ja)\/)?products\/?$/);
   const jackets = pathname.match(/^\/(?:(en|zh|ja)\/)?jackets\/?$/);
@@ -27,5 +36,5 @@ export default function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: "/((?!api|out(?:/|$)|_next|_vercel|.*\\..*).*)",
+  matcher: "/((?!api|ingest(?:/|$)|out(?:/|$)|_next|_vercel|.*\\..*).*)",
 };

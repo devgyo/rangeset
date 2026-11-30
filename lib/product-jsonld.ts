@@ -1,25 +1,27 @@
-import {publishedSku} from "./outbound";
+import {brandDestination, publishedSku} from "./outbound";
 import type {SpecFact} from "./spec-facts";
 import type {ProductDetail} from "./product-view";
 
-type ProductMetadata = Pick<ProductDetail, "name" | "brand" | "image" | "hero" | "modelNumbers" | "msrp" | "currency" | "offerRange"> & {
+type ProductMetadata = Pick<ProductDetail, "name" | "brand" | "image" | "hero" | "modelNumbers" | "msrp" | "currency" | "brandSlug"> & {
   description?: string;
   category?: string;
   properties?: SpecFact[];
+  officialUrl?: string | null;
 };
 
 export type ComparisonItem = ProductMetadata & {url: string};
 
-export function comparisonProduct(product: Omit<ProductMetadata, "description" | "category" | "properties" | "hero">, url: string, properties?: SpecFact[]): ComparisonItem {
+export function comparisonProduct(product: Omit<ProductMetadata, "description" | "category" | "properties" | "hero" | "officialUrl"> & {url?: string | null}, url: string, properties?: SpecFact[]): ComparisonItem {
   return {
     name: product.name,
     brand: product.brand,
+    brandSlug: product.brandSlug,
     image: product.image,
     hero: null,
     modelNumbers: product.modelNumbers,
     msrp: product.msrp,
     currency: product.currency,
-    offerRange: product.offerRange,
+    officialUrl: product.url,
     properties,
     url,
   };
@@ -45,15 +47,27 @@ function propertyValues(properties: SpecFact[] | undefined) {
   return values.length ? values : undefined;
 }
 
-function offerNode(url: string, product: ProductMetadata) {
+function retailerUrl(product: ProductMetadata) {
+  const destination = brandDestination(product.brandSlug ?? "", product.officialUrl ?? null);
+  if (!destination) return undefined;
+  destination.search = "";
+  destination.hash = "";
+  return destination.href.replace(/\/$/, "");
+}
+
+function offerNode(product: ProductMetadata) {
+  const url = retailerUrl(product);
   const priceCurrency = product.currency && /^[A-Z]{3}$/.test(product.currency) ? product.currency : undefined;
   const price = product.msrp !== null && Number.isFinite(product.msrp) && product.msrp > 0 ? product.msrp : undefined;
-  const offerFields = {url, ...(priceCurrency && {priceCurrency})};
-  if (product.offerRange) {
-    const {lowPrice, highPrice, offerCount} = product.offerRange;
-    return {"@type": "AggregateOffer" as const, lowPrice, highPrice, offerCount, ...offerFields};
-  }
-  if (price !== undefined) return {"@type": "Offer" as const, price, ...offerFields};
+  const seller = product.brand.trim();
+  if (!url || price === undefined || !priceCurrency || !seller) return undefined;
+  return {
+    "@type": "Offer" as const,
+    url,
+    price,
+    priceCurrency,
+    seller: {"@type": "Organization" as const, name: seller},
+  };
 }
 
 export function productNode(product: ProductMetadata, url: string) {
@@ -62,7 +76,7 @@ export function productNode(product: ProductMetadata, url: string) {
   const description = product.description?.trim();
   const category = product.category?.trim();
   const additionalProperty = propertyValues(product.properties);
-  const offers = offerNode(url, product);
+  const offers = offerNode(product);
   return {
     "@type": "Product" as const,
     "@id": `${url}#product`,

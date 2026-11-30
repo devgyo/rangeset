@@ -17,7 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listProducts, readProduct, relatedProducts } from "@/lib/catalog";
-import { formatPrice, plainText, type ProductDetail } from "@/lib/product-view";
+import {publishedProductDescription} from "@/lib/product-description";
+import { formatPrice, type ProductDetail } from "@/lib/product-view";
 import { ParameterLabel, ParameterLegend, ParameterSections, ParameterValue } from "@/components/catalog/parameter-table";
 import { parametersOf } from "@/lib/brands";
 import { compareValues, getParameter, keyParameters, parameterGroups } from "@/lib/parameters/model";
@@ -41,9 +42,10 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/products
   if (!hasLocale(locales, locale)) notFound();
   const [product, t] = await Promise.all([readProduct(slug), getTranslations({locale})]);
   if (!product) return { title: t("ui.product_not_found"), robots: { index: false } };
+  const description = publishedProductDescription(locale, product.summary, t("seo.product_description", {brand: product.brand, name: product.name}));
   return {
     title: [product.name, product.gender && genderDisplay(t, product.gender)].filter(Boolean).join(" · "),
-    description: product.summary || t("seo.product_description", {brand: product.brand, name: product.name}),
+    description,
     alternates: pageAlternates(`/products/${product.slug}`, locale),
     robots: product.example || product.status === "pending_review" ? { index: false, follow: true } : undefined,
     openGraph: product.image ? { images: [product.image] } : undefined,
@@ -115,11 +117,11 @@ export default async function ProductPage({ params }: PageProps<"/[locale]/produ
   const outbound = brandLink(product, locale);
   const canonical = new URL(localizedPath(`/products/${product.slug}`, locale), siteUrl).href;
   const categoryKey = category ? taxonomyLabelKey(category) : "";
-  const summary = locale === "en" ? plainText(product.summary) : "";
-  const description = summary || t("seo.product_description", {brand: product.brand, name: product.name});
+  const description = publishedProductDescription(locale, product.summary, t("seo.product_description", {brand: product.brand, name: product.name}));
   const structured = product.example ? null : productJsonLd({
     ...product,
     hero: null,
+    officialUrl: product.url,
     description,
     category: categoryKey && t.has(categoryKey) ? t(categoryKey) : undefined,
     properties: publishedSpecFacts(t, locale, sections.flatMap(({rows}) => rows), 0),

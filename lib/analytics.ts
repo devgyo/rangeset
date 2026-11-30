@@ -1,10 +1,13 @@
 import posthog, {type PostHogConfig} from "posthog-js";
+import {posthogIngestHost, posthogProxyPath, posthogUiHost} from "./posthog-proxy";
 
 const site = "rangeset";
 
 export function posthogConfig(host: string | undefined): Partial<PostHogConfig> {
+  const ingest = posthogIngestHost(host);
   return {
-    ...(host ? {api_host: host} : {}),
+    api_host: posthogProxyPath,
+    ui_host: posthogUiHost(ingest),
     defaults: "2026-08-30",
     capture_pageview: "history_change",
     disable_session_recording: true,
