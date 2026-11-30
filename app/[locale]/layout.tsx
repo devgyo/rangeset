@@ -57,6 +57,9 @@ export default async function LocaleLayout({children, params}: LayoutProps<"/[lo
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
   return <html lang={languageTags[locale]} className="dark">
+    <head>
+      <link rel="describedby" href="/llms.txt" />
+    </head>
     <body className="flex min-h-dvh flex-col">
       <ClientMessages scope="layout"><SiteContents>{children}</SiteContents></ClientMessages>
     </body>

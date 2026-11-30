@@ -1,33 +1,131 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {productJsonLd, serializeJsonLd} from "../product-jsonld";
+import {createTranslator} from "next-intl";
+import en from "../../messages/en.json";
+import zh from "../../messages/zh.json";
+import ja from "../../messages/ja.json";
+import {known, missing, type ParameterRow} from "../parameters/model";
+import {fieldsByKey} from "../parameters/registry";
+import {comparisonJsonLd, productJsonLd, serializeJsonLd} from "../product-jsonld";
+import {publishedSpecFacts} from "../spec-facts";
 
 const url = "https://rangeset.com/ja/products/beta-ar";
 const base = {name: "Beta AR Jacket", brand: "Arc’teryx", image: null, hero: null, msrp: null};
+const jaPage = {inLanguage: "ja", name: "Beta AR Jacket · メンズ"};
+
+function nodes(value: object) {
+  const parsed = JSON.parse(serializeJsonLd(value)) as {"@context": string; "@graph": Array<Record<string, unknown>>};
+  const graph = parsed["@graph"];
+  return {
+    parsed,
+    page: graph.find((node) => node["@type"] === "WebPage"),
+    product: graph.find((node) => node["@type"] === "Product"),
+    list: graph.find((node) => node["@type"] === "ItemList"),
+  };
+}
+
+function keys(value: unknown, found = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) for (const item of value) keys(item, found);
+  else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      found.add(key);
+      keys(item, found);
+    }
+  }
+  return found;
+}
 
 test("Product JSON-LD emits the known Brand, SKU, image, currency, and Offer subset", () => {
   const image = "https://images.arcteryx.com/beta.jpg";
-  const json = productJsonLd({...base, image, modelNumbers: ["1062", "X000011062"],
-    msrp: 650, currency: "USD"}, url);
-  assert.deepEqual(JSON.parse(serializeJsonLd(json)), {
-    "@context": "https://schema.org", "@type": "Product", name: "Beta AR Jacket",
-    brand: {"@type": "Brand", name: "Arc’teryx"}, image, sku: "X000011062", url,
+  const {parsed, page, product} = nodes(productJsonLd({...base, image, modelNumbers: ["1062", "X000011062"],
+    msrp: 650, currency: "USD", description: "公表仕様", category: "ハードシェル",
+    properties: [{name: "重量", value: "455 g"}]}, url, jaPage));
+  assert.equal(parsed["@context"], "https://schema.org");
+  assert.equal(page?.inLanguage, "ja");
+  assert.equal(page?.name, jaPage.name);
+  assert.equal(page?.description, "公表仕様");
+  assert.equal(page?.mainEntity && (page.mainEntity as {"@id": string})["@id"], `${url}#product`);
+  assert.deepEqual(product, {
+    "@type": "Product", "@id": `${url}#product`, name: "Beta AR Jacket", description: "公表仕様",
+    brand: {"@type": "Brand", name: "Arc’teryx"}, image, sku: "X000011062", category: "ハードシェル", url,
+    additionalProperty: [{"@type": "PropertyValue", name: "重量", value: "455 g"}],
     offers: {"@type": "Offer", url, price: 650, priceCurrency: "USD"},
   });
+  const present = keys(parsed);
+  for (const forbidden of ["availability", "aggregateRating", "review", "reviewCount"]) assert.equal(present.has(forbidden), false);
 });
 
 test("Product JSON-LD omits unknown facts and safely serializes product names for HTML", () => {
-  const json = serializeJsonLd(productJsonLd({...base, name: "Sample </script>"}, url));
+  const json = serializeJsonLd(productJsonLd({...base, name: "Sample </script>", properties: [{name: " ", value: "x"}]}, url, {inLanguage: "en"}));
   assert.doesNotMatch(json, /<\/script>|"sku"|"image"|"offers"|null/);
-  assert.equal(JSON.parse(json).name, "Sample </script>");
-  assert.deepEqual(productJsonLd({...base, msrp: 249, currency: "USD"}, url).offers,
+  const {product} = nodes(JSON.parse(json));
+  assert.equal(product?.name, "Sample </script>");
+  assert.equal(product?.additionalProperty, undefined);
+  assert.deepEqual(nodes(productJsonLd({...base, msrp: 249, currency: "USD"}, url, {inLanguage: "en"})).product?.offers,
     {"@type": "Offer", url, price: 249, priceCurrency: "USD"});
 });
 
 test("multiple priced variants produce AggregateOffer and image must be absolute", () => {
-  const ld = productJsonLd({...base, image: "/missing.jpg", hero: "https://images.arcteryx.com/beta.jpg",
-    currency: "USD", msrp: 650, offerRange: {lowPrice: 550, highPrice: 650, offerCount: 3}}, url);
-  assert.equal(ld.image, "https://images.arcteryx.com/beta.jpg");
-  assert.deepEqual(ld.offers, {"@type": "AggregateOffer", lowPrice: 550, highPrice: 650, offerCount: 3, priceCurrency: "USD", url});
-  assert.equal(productJsonLd({...base, image: "/missing.jpg"}, url).image, undefined);
+  const {product} = nodes(productJsonLd({...base, image: "/missing.jpg", hero: "https://images.arcteryx.com/beta.jpg",
+    currency: "USD", msrp: 650, offerRange: {lowPrice: 550, highPrice: 650, offerCount: 3}}, url, {inLanguage: "ja"}));
+  assert.equal(product?.image, "https://images.arcteryx.com/beta.jpg");
+  assert.deepEqual(product?.offers, {"@type": "AggregateOffer", lowPrice: 550, highPrice: 650, offerCount: 3, priceCurrency: "USD", url});
+  assert.equal(nodes(productJsonLd({...base, image: "/missing.jpg"}, url, {inLanguage: "en"})).product?.image, undefined);
+});
+
+test("comparison JSON-LD is an unordered ItemList in the page language", () => {
+  const pageUrl = "https://rangeset.com/zh/compare/beta-ar-vs-beta-sl";
+  assert.equal(comparisonJsonLd({url: pageUrl, name: "对比", inLanguage: "zh-Hans"}, [{...base, url}]), null);
+  const {page, list} = nodes(comparisonJsonLd({
+    url: pageUrl, name: "Beta AR 和 Beta SL 对比", description: "对比官方参数。", inLanguage: "zh-Hans",
+  }, [
+    {...base, url, properties: [{name: "重量", value: "455 g", description: "测量基准不同或未公布"}]},
+    {...base, name: "Beta SL Jacket", url: "https://rangeset.com/zh/products/beta-sl", msrp: 450, currency: "USD"},
+  ])!);
+  assert.equal(page?.inLanguage, "zh-Hans");
+  assert.equal(page?.mainEntity && (page.mainEntity as {"@id": string})["@id"], `${pageUrl}#comparison`);
+  assert.equal(list?.numberOfItems, 2);
+  assert.equal(list?.itemListOrder, "https://schema.org/ItemListUnordered");
+  const elements = list?.itemListElement as Array<{position: number; item: {"@type": string; name: string; offers?: object; additionalProperty?: object}}>;
+  assert.deepEqual(elements.map(({position}) => position), [1, 2]);
+  assert.equal(elements[0].item["@type"], "Product");
+  assert.equal(elements[0].item.name, "Beta AR Jacket");
+  assert.equal(elements[0].item.offers, undefined);
+  assert.deepEqual(elements[0].item.additionalProperty, [{"@type": "PropertyValue", name: "重量", value: "455 g", description: "测量基准不同或未公布"}]);
+  assert.deepEqual(elements[1].item.offers, {"@type": "Offer", url: "https://rangeset.com/zh/products/beta-sl", price: 450, priceCurrency: "USD"});
+  const present = keys(list);
+  for (const forbidden of ["availability", "aggregateRating", "review"]) assert.equal(present.has(forbidden), false);
+});
+
+const translators = {
+  en: createTranslator({locale: "en", messages: en}),
+  zh: createTranslator({locale: "zh", messages: zh}),
+  ja: createTranslator({locale: "ja", messages: ja}),
+};
+const field = (key: string) => fieldsByKey.get(key)!;
+
+function row(key: string, cell: ParameterRow["cells"][number], extra: Partial<ParameterRow> = {}): ParameterRow {
+  const definition = field(key);
+  return {key, field: definition, label: definition.label, cells: [cell], differs: false, ...extra};
+}
+
+test("published spec facts use the page language and skip unpublished, price, and fabric-part rows", () => {
+  const rows = [
+    row("weight", known(455, [], {unit: "g", size: "M"}), {note: "Different or unpublished measurement references"}),
+    row("hood", known(true, [])),
+    row("fit", missing()),
+    row("msrp", known(650, [], {unit: "USD"})),
+    row("materials", known([], [])),
+  ];
+  assert.deepEqual(publishedSpecFacts(translators.en, "en", rows, 0), [
+    {name: "Weight", value: "455 g (M)", description: "Different or unpublished measurement references"},
+    {name: "Hood", value: "Yes"},
+  ]);
+  const zhFacts = publishedSpecFacts(translators.zh, "zh", rows, 0);
+  assert.equal(zhFacts[0].name, zh.field.weight);
+  assert.equal(zhFacts[0].description, zh.ui.different_or_unpublished_measurement_ref);
+  assert.equal(zhFacts[1].value, zh.status.yes);
+  const jaFacts = publishedSpecFacts(translators.ja, "ja", rows, 0);
+  assert.equal(jaFacts[0].name, ja.field.weight);
+  assert.equal(jaFacts[1].value, ja.status.yes);
 });

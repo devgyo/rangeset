@@ -4,12 +4,13 @@ import {notFound} from "next/navigation";
 import {hasLocale} from "next-intl";
 import {getTranslations, setRequestLocale} from "next-intl/server";
 import {CompareOverview, CompareTable} from "@/components/catalog/comparison-grid";
+import {JsonLd} from "@/components/json-ld";
 import {ParameterLegend} from "@/components/catalog/parameter-table";
 import {Button} from "@/components/ui/button";
 import {ClientMessages} from "@/i18n/client-messages";
 import {displayParameter} from "@/i18n/copy";
 import {Link} from "@/i18n/navigation";
-import {locales, pageAlternates} from "@/i18n/routing";
+import {languageTags, localizedPath, locales, pageAlternates} from "@/i18n/routing";
 import {parametersOf} from "@/lib/brands";
 import {localCatalog, readProducts} from "@/lib/catalog";
 import {buildComparison, comparisonHref} from "@/lib/comparison";
@@ -17,6 +18,9 @@ import {betaShellComparison} from "@/lib/curated-comparison";
 import {brandLink} from "@/lib/outbound";
 import {getParameter} from "@/lib/parameters/model";
 import {fieldsByKey} from "@/lib/parameters/registry";
+import {comparisonJsonLd, comparisonProduct} from "@/lib/product-jsonld";
+import {publishedSpecFacts} from "@/lib/spec-facts";
+import {siteUrl} from "@/lib/site";
 
 type Props = PageProps<"/[locale]/compare/beta-ar-vs-beta-sl">;
 
@@ -52,9 +56,21 @@ export default async function BetaShellComparison({params}: Props) {
     priceLabel: displayParameter(t, locale, price, getParameter(parametersOf(product), price)),
     outbound: brandLink(product, locale),
   }));
+  const title = t("seo.beta_shell_title");
+  const description = t("seo.beta_shell_description");
   return <article className="site-width py-7 sm:py-11">
-    <h1 className="page-title mb-4">{t("seo.beta_shell_title")}</h1>
-    <p className="mb-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">{t("seo.beta_shell_description")}</p>
+    <JsonLd data={comparisonJsonLd({
+      url: new URL(localizedPath(betaShellComparison.path, locale), siteUrl).href,
+      name: title,
+      description,
+      inLanguage: languageTags[locale],
+    }, products.map((product, index) => comparisonProduct(
+      product,
+      new URL(localizedPath(`/products/${product.slug}`, locale), siteUrl).href,
+      publishedSpecFacts(t, locale, groups.flatMap(({rows}) => rows), index),
+    )))} />
+    <h1 className="page-title mb-4">{title}</h1>
+    <p className="mb-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">{description}</p>
     <ClientMessages scope="compare">
       <CompareOverview products={compared} groups={groups} />
       <h2 className="section-title mb-2">{t("ui.full_specifications")}</h2>
