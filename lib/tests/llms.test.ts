@@ -24,9 +24,9 @@ test("llms.txt follows the v2.1 section order and points at the public sitemap",
 test("robots.txt keeps the site crawlable, names answer-engine crawlers, and declares the sitemap", () => {
   const policy = robotsRules();
   assert.equal(policy.sitemap, new URL("/sitemap.xml", siteUrl).href);
-  assert.deepEqual(policy.rules[0], {userAgent: "*", allow: "/", disallow: "/out"});
+  assert.deepEqual(policy.rules[0], {userAgent: "*", allow: "/", disallow: ["/out", "/ingest"]});
   assert.deepEqual(policy.rules[1].allow, "/");
-  assert.deepEqual(policy.rules[1].disallow, "/out");
+  assert.deepEqual(policy.rules[1].disallow, ["/out", "/ingest"]);
   for (const agent of ["GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"] as const) {
     assert.ok(policy.rules[1].userAgent.includes(agent), agent);
   }

@@ -1,6 +1,6 @@
 import {siteUrl} from "./site";
 
-const crawl = {allow: "/", disallow: "/out"};
+const crawl = {allow: "/", disallow: ["/out", "/ingest"]};
 
 // Answer-engine crawlers are named on purpose. A specific user-agent group
 // replaces the `*` group, so each one repeats the /out disallow.

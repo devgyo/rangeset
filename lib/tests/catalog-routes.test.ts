@@ -170,13 +170,18 @@ test("each translated detail includes Product JSON-LD and the official-site rout
     assert.equal(data.name, "Beta AR Jacket");
     assert.equal(data.sku, "X000011062");
     assert.equal((data.brand as {"@type": string})["@type"], "Brand");
-    const offers = data.offers as {price: number; priceCurrency: string; url: string};
+    const offers = data.offers as {"@type": string; price: number; priceCurrency: string; url: string; seller?: {"@type": string; name: string}};
     assert.ok(data.image && offers.price > 0 && offers.priceCurrency);
-    assert.ok(!Object.hasOwn(offers, "availability"));
+    assert.equal(offers["@type"], "Offer");
+    assert.equal(Object.hasOwn(offers, "availability"), false);
+    assert.equal(Object.hasOwn(offers, "offerCount"), false);
     assert.equal(Object.hasOwn(data, "aggregateRating"), false);
     assert.equal(Object.hasOwn(data, "review"), false);
     assert.equal(new URL(String(data.url)).pathname, prefix + "/products/" + beta);
-    assert.equal(offers.url, data.url);
+    assert.notEqual(offers.url, data.url);
+    assert.match(offers.url, /^https:\/\/(?:leaf\.)?arcteryx\.com\/us\/en\/shop\//);
+    assert.equal(offers.seller?.["@type"], "Organization");
+    assert.match(offers.seller?.name ?? "", /Arc/);
     assert.match(String(data.image), /^https:\/\//);
     const properties = data.additionalProperty as Array<{name: string; value: string}>;
     assert.ok(properties.some((item) => item.name === translations[prefix].field.weight && item.value));
@@ -256,9 +261,13 @@ test("the published Beta AR and Beta SL comparison has a localized canonical and
     const list = nodeOf(source, "ItemList");
     assert.equal(page.inLanguage, languageOf(prefix));
     assert.equal(list.numberOfItems, 2);
-    const elements = list.itemListElement as Array<{item: {"@type": string; offers?: {availability?: string}}}>;
+    const elements = list.itemListElement as Array<{item: {"@type": string; url?: string; offers?: {"@type"?: string; url?: string; availability?: string}}}>;
     assert.equal(elements.length, 2);
-    assert.ok(elements.every((entry) => entry.item["@type"] === "Product" && !entry.item.offers?.availability));
+    assert.ok(elements.every((entry) => entry.item["@type"] === "Product"
+      && entry.item.offers?.["@type"] === "Offer"
+      && entry.item.offers.url?.startsWith("https://arcteryx.com/us/en/shop/")
+      && entry.item.offers.url !== entry.item.url
+      && !entry.item.offers.availability));
     assert.match(html, /<h1[^>]*>[^<]*Beta AR[^<]*Beta SL/);
     assert.match(html, /class="comparison-matrix"/);
     const header = html.split('class="comparison-matrix"')[1]?.match(/<thead>[\s\S]*?<\/thead>/)?.[0];
